@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>舆情分析 Pipeline</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f7fa; color: #333; min-height: 100vh; }
+        .container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+        h1 { font-size: 28px; font-weight: 600; margin-bottom: 8px; }
+        .subtitle { color: #666; margin-bottom: 32px; }
+
+        /* Workspace */
+        .workspace { display: grid; grid-template-columns: 360px 1fr; gap: 24px; }
+        .panel { background: #fff; border-radius: 12px; padding: 24px; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+        .panel h2 { font-size: 16px; font-weight: 600; margin-bottom: 16px; color: #1a1a1a; }
+
+        /* Form */
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; font-size: 13px; font-weight: 500; color: #555; margin-bottom: 6px; }
+        .form-group input, .form-group textarea { width: 100%; padding: 10px 12px; border: 1px solid #e0e0e0; border-radius: 8px; font-size: 14px; transition: border-color 0.2s; }
+        .form-group input:focus, .form-group textarea:focus { outline: none; border-color: #4f46e5; }
+        .form-group textarea { resize: vertical; min-height: 80px; }
+
+        /* File upload */
+        .upload-area { border: 2px dashed #d0d5dd; border-radius: 8px; padding: 24px; text-align: center; cursor: pointer; transition: all 0.2s; }
+        .upload-area:hover { border-color: #4f46e5; background: #f8f7ff; }
+        .upload-area.has-file { border-color: #10b981; background: #ecfdf5; }
+        .upload-area p { font-size: 14px; color: #666; }
+        .upload-area .filename { font-weight: 500; color: #10b981; margin-top: 8px; }
+
+        /* Button */
+        .btn { display: inline-block; padding: 12px 24px; border-radius: 8px; font-size: 14px; font-weight: 500; border: none; cursor: pointer; transition: all 0.2s; width: 100%; }
+        .btn-primary { background: #4f46e5; color: #fff; }
+        .btn-primary:hover { background: #4338ca; }
+        .btn-primary:disabled { background: #a5b4fc; cursor: not-allowed; }
+
+        /* Pipeline status */
+        .pipeline-steps { margin-top: 16px; }
+        .step { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #f0f0f0; }
+        .step:last-child { border-bottom: none; }
+        .step-dot { width: 10px; height: 10px; border-radius: 50%; background: #e0e0e0; flex-shrink: 0; }
+        .step-dot.running { background: #f59e0b; animation: pulse 1s infinite; }
+        .step-dot.done { background: #10b981; }
+        .step-name { font-size: 13px; color: #555; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        /* Report */
+        .report-area { min-height: 400px; }
+        .report-tabs { display: flex; gap: 4px; margin-bottom: 20px; border-bottom: 2px solid #f0f0f0; padding-bottom: 0; }
+        .tab { padding: 10px 18px; font-size: 14px; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -2px; color: #666; transition: all 0.2s; }
+        .tab.active { color: #4f46e5; border-bottom-color: #4f46e5; font-weight: 500; }
+        .tab:hover { color: #4f46e5; }
+        .report-content { font-size: 14px; line-height: 1.8; }
+        .report-content h1, .report-content h2, .report-content h3 { margin-top: 20px; margin-bottom: 10px; }
+        .report-content ul { padding-left: 20px; }
+        .report-content li { margin-bottom: 6px; }
+        .report-section { display: none; }
+        .report-section.active { display: block; }
+
+        /* Empty state */
+        .empty-state { text-align: center; padding: 80px 20px; color: #999; }
+        .empty-state .icon { font-size: 48px; margin-bottom: 16px; }
+        .empty-state p { font-size: 15px; }
+
+        /* Metadata */
+        .meta-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-bottom: 20px; }
+        .meta-card { background: #f8f9fa; padding: 14px; border-radius: 8px; text-align: center; }
+        .meta-card .value { font-size: 24px; font-weight: 700; color: #4f46e5; }
+        .meta-card .label { font-size: 12px; color: #888; margin-top: 4px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>舆情分析 Pipeline</h1>
+        <p class="subtitle">Multi-Agent 舆情分析系统 — 上传数据，AI 自动生成分析报告</p>
+
+        <div class="workspace">
+            <!-- Left Panel: Controls -->
+            <div>
+                <div class="panel">
+                    <h2>分析工作台</h2>
+                    <div class="form-group">
+                        <label>项目名称</label>
+                        <input type="text" id="projectName" placeholder="例如：终末地公测舆情分析">
+                    </div>
+                    <div class="form-group">
+                        <label>分析背景</label>
+                        <textarea id="background" placeholder="描述分析目的、关注重点等..."></textarea>
+                    </div>
+                    <div class="form-group">
+                        <label>数据文件</label>
+                        <div class="upload-area" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+                            <p>点击上传 CSV / Excel 文件</p>
+                            <p class="filename" id="fileName"></p>
+                        </div>
+                        <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" style="display:none" onchange="handleFileSelect(event)">
+                    </div>
+                    <button class="btn btn-primary" id="startBtn" onclick="startAnalysis()">开始分析</button>
+                </div>
+
+                <div class="panel" style="margin-top: 16px;" id="statusPanel" hidden>
+                    <h2>Pipeline 进度</h2>
+                    <div class="pipeline-steps" id="pipelineSteps">
+                        <div class="step"><div class="step-dot" id="dot-data_cleaner"></div><span class="step-name">数据清洗 Agent</span></div>
+                        <div class="step"><div class="step-dot" id="dot-opinion_extractor"></div><span class="step-name">观点提取 Agent</span></div>
+                        <div class="step"><div class="step-dot" id="dot-sentiment_classifier"></div><span class="step-name">情感分类 Agent</span></div>
+                        <div class="step"><div class="step-dot" id="dot-trend_predictor"></div><span class="step-name">趋势预判 Agent</span></div>
+                        <div class="step"><div class="step-dot" id="dot-report_generator"></div><span class="step-name">报告生成 Agent</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Right Panel: Report -->
+            <div class="panel report-area">
+                <div id="emptyState" class="empty-state">
+                    <div class="icon">&#128202;</div>
+                    <p>上传数据并启动分析后，报告将在此处展示</p>
+                </div>
+                <div id="reportView" hidden>
+                    <div class="meta-cards" id="metaCards"></div>
+                    <div class="report-tabs">
+                        <div class="tab active" onclick="switchTab(0)">整体情况</div>
+                        <div class="tab" onclick="switchTab(1)">舆情观点一览</div>
+                        <div class="tab" onclick="switchTab(2)">讨论详情</div>
+                        <div class="tab" onclick="switchTab(3)">趋势预判</div>
+                    </div>
+                    <div class="report-content" id="reportContent"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let currentProjectId = null;
+        let selectedFile = null;
+        let pollTimer = null;
+
+        function handleFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                selectedFile = file;
+                document.getElementById('fileName').textContent = file.name;
+                document.getElementById('uploadArea').classList.add('has-file');
+            }
+        }
+
+        async function startAnalysis() {
+            const name = document.getElementById('projectName').value.trim();
+            const background = document.getElementById('background').value.trim();
+
+            if (!name) { alert('请输入项目名称'); return; }
+            if (!selectedFile) { alert('请上传数据文件'); return; }
+
+            const btn = document.getElementById('startBtn');
+            btn.disabled = true;
+            btn.textContent = '处理中...';
+
+            try {
+                // 1. Create project
+                const formData1 = new FormData();
+                formData1.append('name', name);
+                formData1.append('background', background);
+                const res1 = await fetch('/api/projects', { method: 'POST', body: formData1 });
+                const data1 = await res1.json();
+                currentProjectId = data1.id;
+
+                // 2. Upload file
+                const formData2 = new FormData();
+                formData2.append('file', selectedFile);
+                await fetch(`/api/projects/${currentProjectId}/upload`, { method: 'POST', body: formData2 });
+
+                // 3. Start analysis
+                await fetch(`/api/projects/${currentProjectId}/analyze`, { method: 'POST' });
+
+                // 4. Show status panel and start polling
+                document.getElementById('statusPanel').hidden = false;
+                pollStatus();
+            } catch (e) {
+                alert('启动失败: ' + e.message);
+                btn.disabled = false;
+                btn.textContent = '开始分析';
+            }
+        }
+
+        async function pollStatus() {
+            if (!currentProjectId) return;
+
+            try {
+                const res = await fetch(`/api/projects/${currentProjectId}/status`);
+                const data = await res.json();
+
+                // Update dots
+                const pipeline = data.pipeline || {};
+                for (const [agent, status] of Object.entries(pipeline)) {
+                    const dot = document.getElementById(`dot-${agent}`);
+                    if (dot) {
+                        dot.className = 'step-dot ' + status;
+                    }
+                }
+
+                if (data.project_status === 'done') {
+                    await loadReport();
+                    document.getElementById('startBtn').disabled = false;
+                    document.getElementById('startBtn').textContent = '开始分析';
+                    return;
+                } else if (data.project_status === 'error') {
+                    alert('分析出错: ' + (pipeline.error || '未知错误'));
+                    document.getElementById('startBtn').disabled = false;
+                    document.getElementById('startBtn').textContent = '开始分析';
+                    return;
+                }
+            } catch (e) {
+                console.error(e);
+            }
+
+            pollTimer = setTimeout(pollStatus, 2000);
+        }
+
+        async function loadReport() {
+            const res = await fetch(`/api/projects/${currentProjectId}/report`);
+            const data = await res.json();
+
+            document.getElementById('emptyState').hidden = true;
+            document.getElementById('reportView').hidden = false;
+
+            // Render metadata cards
+            const meta = data.metadata || {};
+            const dist = meta.sentiment_distribution || {};
+            document.getElementById('metaCards').innerHTML = `
+                <div class="meta-card"><div class="value">${meta.total_data || 0}</div><div class="label">有效数据</div></div>
+                <div class="meta-card"><div class="value">${((dist.positive_ratio || 0) * 100).toFixed(1)}%</div><div class="label">正面占比</div></div>
+                <div class="meta-card"><div class="value">${((dist.negative_ratio || 0) * 100).toFixed(1)}%</div><div class="label">负面占比</div></div>
+                <div class="meta-card"><div class="value">${meta.risk_level || '-'}</div><div class="label">风险等级</div></div>
+            `;
+
+            // Parse and render report markdown into 4 sections
+            const markdown = data.report_markdown || '';
+            const sections = splitReport(markdown);
+            const contentDiv = document.getElementById('reportContent');
+            contentDiv.innerHTML = sections.map((s, i) =>
+                `<div class="report-section ${i === 0 ? 'active' : ''}">${renderMarkdown(s)}</div>`
+            ).join('');
+        }
+
+        function splitReport(md) {
+            const parts = md.split(/(?=^##\s)/m);
+            if (parts.length >= 4) return parts.slice(0, 4);
+            if (parts.length === 1) {
+                const lines = md.split('\n');
+                const quarter = Math.ceil(lines.length / 4);
+                return [
+                    lines.slice(0, quarter).join('\n'),
+                    lines.slice(quarter, quarter * 2).join('\n'),
+                    lines.slice(quarter * 2, quarter * 3).join('\n'),
+                    lines.slice(quarter * 3).join('\n'),
+                ];
+            }
+            while (parts.length < 4) parts.push('');
+            return parts;
+        }
+
+        function renderMarkdown(text) {
+            return text
+                .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+                .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+                .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+                .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+                .replace(/^\- (.+)$/gm, '<li>$1</li>')
+                .replace(/(<li>.*<\/li>)/gs, '<ul>$1</ul>')
+                .replace(/<\/ul>\s*<ul>/g, '')
+                .replace(/\n\n/g, '<br><br>')
+                .replace(/\n/g, '<br>');
+        }
+
+        function switchTab(idx) {
+            document.querySelectorAll('.tab').forEach((t, i) => {
+                t.classList.toggle('active', i === idx);
+            });
+            document.querySelectorAll('.report-section').forEach((s, i) => {
+                s.classList.toggle('active', i === idx);
+            });
+        }
+    </script>
+</body>
+</html>
